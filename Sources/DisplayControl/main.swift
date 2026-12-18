@@ -108,6 +108,8 @@ private final class DDCTransport {
 private final class DisplayModel: ObservableObject {
     @Published var brightness = 50.0
     @Published var volume = 50.0
+    @Published var isMuted = false
+    @Published var muteSupported = false
     @Published var red = 50.0
     @Published var green = 50.0
     @Published var blue = 50.0
@@ -123,6 +125,7 @@ private final class DisplayModel: ObservableObject {
     @Published var selectedDisplay = 0
 
     private var displays: [DDCTransport] = []
+    private var lastVolumeValue: UInt16?
 
     func connect() {
         do {
@@ -157,6 +160,7 @@ private final class DisplayModel: ObservableObject {
         guard let display = selectedTransport else { status = "没有可用的外接显示器。"; return }
         isWorking = true
         var results: [String] = []
+        var volumeReadable = false
         do {
             let result = try display.getVCP(0x10)
             brightnessRange = max(1, result.maximum)
@@ -166,9 +170,14 @@ private final class DisplayModel: ObservableObject {
         do {
             let result = try display.getVCP(0x62)
             volumeRange = max(1, result.maximum)
+            volumeReadable = true
             volume = min(100, Double(result.current) * 100 / Double(volumeRange))
+            isMuted = result.current == 0
+            if result.current > 0 { lastVolumeValue = result.current }
             results.append("音量 \(result.current)/\(result.maximum)")
         } catch { results.append("音量读取失败：\(error.localizedDescription)") }
+        muteSupported = volumeReadable
+        results.append(isMuted ? "音量为 0（静音）" : "未静音")
         do {
             let result = try display.getVCP(0x16)
             redRange = max(1, result.maximum)
@@ -188,6 +197,39 @@ private final class DisplayModel: ObservableObject {
             results.append("蓝色 \(result.current)/\(result.maximum)")
         } catch { results.append("蓝色读取失败：\(error.localizedDescription)") }
         status = results.joined(separator: "；")
+        isWorking = false
+    }
+
+    func toggleMute() {
+        guard muteSupported, let display = selectedTransport else {
+            status = "无法读取显示器音量，不能执行静音。"
+            return
+        }
+        isWorking = true
+        let requested: UInt16
+        if isMuted {
+            requested = lastVolumeValue ?? max(1, volumeRange / 2)
+        } else {
+            requested = 0
+        }
+        do {
+            try display.setVCP(0x62, value: requested)
+            usleep(80_000)
+            let actual = try display.getVCP(0x62)
+            volumeRange = max(1, actual.maximum)
+            if actual.current == 0 {
+                isMuted = true
+                volume = 0
+                status = "已静音（音量 VCP 0）"
+            } else {
+                isMuted = false
+                volume = min(100, Double(actual.current) * 100 / Double(volumeRange))
+                lastVolumeValue = actual.current
+                status = "已恢复音量：\(actual.current)/\(actual.maximum)"
+            }
+        } catch {
+            status = "静音控制失败：\(error.localizedDescription)"
+        }
         isWorking = false
     }
 
@@ -283,7 +325,12 @@ private final class DisplayModel: ObservableObject {
                 let actual = try display.getVCP(code)
                 let percent = actual.maximum == 0 ? 0 : Int((Double(actual.current) * 100 / Double(actual.maximum)).rounded())
                 if code == 0x10 { brightness = Double(percent); brightnessRange = max(1, actual.maximum) }
-                if code == 0x62 { volume = Double(percent); volumeRange = max(1, actual.maximum) }
+                if code == 0x62 {
+                    volumeRange = max(1, actual.maximum)
+                    volume = Double(percent)
+                    if actual.current > 0 { lastVolumeValue = actual.current }
+                    isMuted = actual.current == 0
+                }
                 return "\(label)已回读：\(actual.current)/\(actual.maximum)（\(percent)%）"
             } catch {
                 return "写入命令已发送，但设备回读失败：\(error.localizedDescription)"
@@ -432,6 +479,14 @@ private struct ControlView: View {
             }
             settingCard(title: "音量", icon: "speaker.wave.2.fill", value: $model.volume) {
                 model.setVolume($0)
+            }
+            HStack {
+                Spacer()
+                Button { model.toggleMute() } label: {
+                    Label(model.isMuted ? "取消静音" : "静音", systemImage: model.isMuted ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                }
+                .buttonStyle(.bordered)
+                .disabled(!model.isConnected || !model.muteSupported || model.isWorking)
             }
 
             rgbCard

@@ -1,5 +1,6 @@
 .build
-.cache
+.cache-local
 .DS_Store
+build
 
 

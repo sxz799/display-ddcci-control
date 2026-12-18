@@ -4,11 +4,11 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 
-mkdir -p Assets .cache/swiftpm .cache/clang
-SWIFTPM_CACHE_PATH="$ROOT/.cache/swiftpm" \
-CLANG_MODULE_CACHE_PATH="$ROOT/.cache/clang" \
+mkdir -p Assets .cache-local/swiftpm .cache-local/clang
+SWIFTPM_CACHE_PATH="$ROOT/.cache-local/swiftpm" \
+CLANG_MODULE_CACHE_PATH="$ROOT/.cache-local/clang" \
 swift scripts/render-icon.swift "$ROOT/Assets/DisplayControlLogo.png"
-ICONSET="$ROOT/.cache/DisplayControl.iconset"
+ICONSET="$ROOT/.cache-local/DisplayControl.iconset"
 mkdir -p "$ICONSET"
 for SIZE in 16 32 64 128 256 512; do
     sips -z "$SIZE" "$SIZE" "$ROOT/Assets/DisplayControlLogo.png" --out "$ICONSET/icon_${SIZE}x${SIZE}.png" >/dev/null
@@ -17,14 +17,14 @@ for SIZE in 16 32 64 128 256 512; do
 done
 python3 scripts/iconset-to-icns.py "$ICONSET" "$ROOT/Assets/AppIcon.icns"
 
-mkdir -p .cache/swiftpm .cache/clang
-SWIFTPM_CACHE_PATH="$ROOT/.cache/swiftpm" \
-CLANG_MODULE_CACHE_PATH="$ROOT/.cache/clang" \
-swift build --disable-sandbox --scratch-path "$ROOT/.cache/app-build"
+mkdir -p .cache-local/swiftpm .cache-local/clang
+SWIFTPM_CACHE_PATH="$ROOT/.cache-local/swiftpm" \
+CLANG_MODULE_CACHE_PATH="$ROOT/.cache-local/clang" \
+swift build --disable-sandbox --scratch-path "$ROOT/.cache-local/app-build"
 
 APP="$ROOT/build/DisplayControl.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$ROOT/.cache/app-build/debug/DisplayControl" "$APP/Contents/MacOS/DisplayControl"
+cp "$ROOT/.cache-local/app-build/debug/DisplayControl" "$APP/Contents/MacOS/DisplayControl"
 cp "$ROOT/Assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
